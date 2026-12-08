@@ -31,6 +31,10 @@ const clickSchema = new mongoose.Schema({
   },
 });
 
+// Compound indexes for fast analytics aggregations, recent clicks, and unique IP counts
+clickSchema.index({ shortUrl: 1, timestamp: -1 });
+clickSchema.index({ shortUrl: 1, ipAddress: 1 });
+
 const Click = mongoose.model("Click", clickSchema);
 
 export default Click;

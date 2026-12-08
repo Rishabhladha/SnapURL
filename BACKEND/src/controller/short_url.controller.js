@@ -1,6 +1,8 @@
-import { getShortUrl } from "../dao/short_url.js"
+import { getShortUrl, incrementUrlClicks } from "../dao/short_url.js"
 import { createShortUrlWithoutUser, createShortUrlWithUser } from "../services/short_url.service.js"
 import wrapAsync from "../utils/tryCatchWrapper.js"
+import { NotFoundError } from "../utils/errorHandler.js"
+import { enqueueClickEvent } from "../queues/analytics.queue.js"
 import geoip from 'geoip-lite';
 import useragent from 'useragent';
 import Click from '../models/click.model.js';
@@ -22,11 +24,27 @@ export const createShortUrl = wrapAsync(async (req,res)=>{
 export const redirectFromShortUrl = wrapAsync(async (req,res)=>{
     const {id} = req.params
     const url = await getShortUrl(id)
-    if(!url) throw new Error("Short URL not found")
+    if(!url) throw new NotFoundError("Short URL not found")
     res.redirect(url.full_url)
 
-    // Log analytics asynchronously (fire-and-forget)
-    logClick(req, url._id).catch(err => console.error("Failed to log analytics", err));
+    let ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+    if (ip && ip.includes(',')) ip = ip.split(',')[0].trim();
+
+    const queued = await enqueueClickEvent({
+        shortUrlId: url._id.toString(),
+        ip,
+        userAgent: req.headers['user-agent'] || '',
+        referrer: req.headers['referer'] || req.headers['referrer'] || 'direct',
+        timestamp: new Date().toISOString(),
+    });
+
+    // Fallback to direct DB write if Redis/BullMQ is offline
+    if (!queued) {
+        Promise.all([
+            incrementUrlClicks(url._id),
+            logClick(req, url._id),
+        ]).catch(err => console.error("Failed to log analytics", err));
+    }
 })
 
 // Helper: check if an IP is a localhost / private address

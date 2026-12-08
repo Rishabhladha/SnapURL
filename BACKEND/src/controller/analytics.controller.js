@@ -1,9 +1,18 @@
 import Click from "../models/click.model.js";
 import wrapAsync from "../utils/tryCatchWrapper.js";
 import mongoose from "mongoose";
+import { getCache, setCache } from "../config/redis.js";
+
+const ANALYTICS_CACHE_TTL_SECONDS = 15;
 
 export const getUrlAnalytics = wrapAsync(async (req, res) => {
   const { id } = req.params;
+  const cacheKey = `analytics:${id}`;
+  const cached = await getCache(cacheKey);
+  if (cached) {
+    return res.status(200).json(cached);
+  }
+
   const objectId = new mongoose.Types.ObjectId(id);
 
   const totalClicks = await Click.countDocuments({ shortUrl: id });
@@ -67,7 +76,7 @@ export const getUrlAnalytics = wrapAsync(async (req, res) => {
     .select("country city browser os timestamp -_id")
     .lean();
 
-  res.status(200).json({
+  const payload = {
     totalClicks,
     uniqueVisitors: uniqueVisitors.length,
     clicksByCountry,
@@ -76,6 +85,9 @@ export const getUrlAnalytics = wrapAsync(async (req, res) => {
     clicksByOS,
     clicksByDate,
     recentClicks,
-  });
+  };
+
+  await setCache(cacheKey, payload, ANALYTICS_CACHE_TTL_SECONDS);
+  res.status(200).json(payload);
 });
 

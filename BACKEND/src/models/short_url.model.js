@@ -21,7 +21,10 @@ const shortUrlSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: "User",
   }
-});
+}, { timestamps: true });
+
+// Compound index for fast paginated dashboard queries sorted by newest first
+shortUrlSchema.index({ user: 1, createdAt: -1 });
 
 const shortUrl = mongoose.model("shortUrl", shortUrlSchema);
 
