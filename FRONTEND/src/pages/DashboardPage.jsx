@@ -1,120 +1,304 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useSelector } from 'react-redux';
 import { useSearch, useNavigate } from '@tanstack/react-router';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getUserUrlsPaginated, deleteUrl } from '../api/user.api';
+import {
+  Link2,
+  BarChart3,
+  QrCode,
+  Copy,
+  Check,
+  Trash2,
+  Search,
+  ExternalLink,
+  ChevronRight,
+  ArrowUpDown,
+  X,
+  Pencil,
+  AlertCircle,
+} from 'lucide-react';
+import toast from 'react-hot-toast';
+import { getUserUrlsPaginated, deleteUrl, updateUrl } from '../api/user.api';
 import AnalyticsModal from '../components/AnalyticsModal';
+import QrCodeModal from '../components/QrCodeModal';
+import ModalDialog from '../components/ModalDialog';
 import UrlForm from '../components/UrlForm';
 
-/* ─── Tiny icon helpers ─── */
-const IconLink = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/>
-    <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/>
-  </svg>
-);
-const IconBar = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>
-  </svg>
-);
-const IconCopy = () => (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
-  </svg>
-);
-const IconTrash = () => (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/>
-    <path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/>
-  </svg>
-);
-const IconCheck = () => (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-    <polyline points="20 6 9 17 4 12"/>
-  </svg>
-);
-
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:3000';
+const SLUG_REGEX = /^[a-zA-Z0-9_-]{2,40}$/;
 
-/* ─── Analytics Overview Panel (shown in Analytics tab) ─── */
-const AnalyticsOverview = ({ urls }) => {
-  const [analyticsUrl, setAnalyticsUrl] = useState(null);
+const getHostname = (rawUrl) => {
+  try {
+    return new URL(rawUrl).hostname.replace(/^www\./, '');
+  } catch {
+    return rawUrl;
+  }
+};
 
+const formatDate = (iso) => {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+    });
+  } catch {
+    return '';
+  }
+};
+
+/* ─── Edit Link Modal ─── */
+const EditLinkModal = ({ item, isOpen, onClose }) => {
+  const queryClient = useQueryClient();
+  const [fullUrl, setFullUrl] = useState('');
+  const [shortSlug, setShortSlug] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (isOpen && item) {
+      setFullUrl(item.full_url || '');
+      setShortSlug(item.short_url || '');
+      setError('');
+    }
+  }, [isOpen, item]);
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, payload }) => updateUrl(id, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['userUrlsPaginated'] });
+      toast.success('Link updated');
+      onClose();
+    },
+    onError: (err) => {
+      setError(err?.message || 'Could not update link.');
+    },
+  });
+
+  if (!item) return null;
+
+  const hostLabel = BACKEND_URL.replace(/^https?:\/\//, '');
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    const rawUrl = fullUrl.trim();
+    const rawSlug = shortSlug.trim();
+
+    if (!rawUrl) {
+      setError('Destination URL is required.');
+      return;
+    }
+
+    const normalizedUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+    try {
+      new URL(normalizedUrl);
+    } catch {
+      setError('Enter a valid destination URL.');
+      return;
+    }
+
+    if (!SLUG_REGEX.test(rawSlug)) {
+      setError('Slug must be 2–40 characters (letters, numbers, hyphens, underscores).');
+      return;
+    }
+
+    setError('');
+    updateMutation.mutate({
+      id: item._id,
+      payload: {
+        full_url: normalizedUrl,
+        short_url: rawSlug,
+      },
+    });
+  };
+
+  return (
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={() => !updateMutation.isPending && onClose()}
+      labelledBy="edit-link-title"
+      maxWidth="440px"
+    >
+      <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3.5">
+        <h1 id="edit-link-title" className="text-[15px] font-semibold text-[var(--text)]">
+          Edit link
+        </h1>
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={updateMutation.isPending}
+          aria-label="Close edit dialog"
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+        >
+          <X size={16} />
+        </button>
+      </div>
+
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-5">
+        {error && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-lg border border-[var(--error-border)] bg-[var(--error-soft)] px-3 py-2 text-[13px] text-[var(--error)]"
+          >
+            <AlertCircle size={14} className="shrink-0" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="edit-full-url" className="text-[13px] font-medium text-[var(--text-dim)]">
+            Destination URL
+          </label>
+          <input
+            id="edit-full-url"
+            type="url"
+            value={fullUrl}
+            onChange={(e) => setFullUrl(e.target.value)}
+            required
+            autoFocus
+            spellCheck={false}
+            className="field-input"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between">
+            <label htmlFor="edit-short-slug" className="text-[13px] font-medium text-[var(--text-dim)]">
+              Short slug
+            </label>
+            <span className="text-[11px] text-[var(--text-muted)]">Letters, numbers, - and _</span>
+          </div>
+          <div className="flex items-center overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--well)] focus-within:border-[var(--border-focus)]">
+            <span className="mono shrink-0 border-r border-[var(--border)] bg-white/[0.02] px-3 py-2 text-[12px] text-[var(--text-muted)]">
+              {hostLabel}/
+            </span>
+            <input
+              id="edit-short-slug"
+              type="text"
+              value={shortSlug}
+              onChange={(e) => setShortSlug(e.target.value)}
+              required
+              spellCheck={false}
+              className="mono w-full bg-transparent px-3 py-2 text-[13px] text-[var(--text)] focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="mt-2 flex justify-end gap-2">
+          <button
+            type="button"
+            disabled={updateMutation.isPending}
+            onClick={onClose}
+            className="btn-secondary text-[13px]"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={updateMutation.isPending}
+            className="btn-primary text-[13px]"
+          >
+            {updateMutation.isPending ? 'Saving…' : 'Save changes'}
+          </button>
+        </div>
+      </form>
+    </ModalDialog>
+  );
+};
+
+/* ─── Analytics Overview Leaderboard ─── */
+const AnalyticsOverview = ({ urls, totalAccountClicks, onInspect }) => {
   if (urls.length === 0) {
     return (
-      <div style={{ padding: '60px 0', textAlign: 'center' }}>
-        <div style={{ fontSize: 32, marginBottom: 12 }}>📊</div>
-        <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>No links yet. Create a link to see analytics.</p>
+      <div className="paper-card px-6 py-14 text-center">
+        <p className="text-[14px] font-medium text-[var(--text)]">No analytics yet</p>
+        <p className="mt-1 text-[13px] text-[var(--text-muted)]">
+          Shorten a link above to start tracking clicks.
+        </p>
       </div>
     );
   }
 
+  const maxClicks = Math.max(...urls.map((u) => u.clicks || 0), 1);
+  const denominator = totalAccountClicks || urls.reduce((sum, u) => sum + (u.clicks || 0), 0);
+
   return (
-    <>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {urls.map((item) => {
-          const shortFull = `${BACKEND_URL}/${item.short_url}`;
-          const clickPct = urls.length > 0 ? ((item.clicks || 0) / Math.max(...urls.map(u => u.clicks || 0), 1)) * 100 : 0;
-          return (
-            <div
-              key={item._id}
-              onClick={() => setAnalyticsUrl(item)}
-              style={{
-                display: 'flex', alignItems: 'center', gap: 14,
-                padding: '14px 16px', borderRadius: 10,
-                border: '1px solid var(--border)', background: 'var(--surface)',
-                cursor: 'pointer', transition: 'all 0.15s',
-                marginBottom: 8,
-              }}
-              onMouseOver={e => { e.currentTarget.style.borderColor = 'var(--border-focus)'; e.currentTarget.style.background = 'var(--surface-hover)'; }}
-              onMouseOut={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.background = 'var(--surface)'; }}
-            >
-              {/* Click bar accent */}
-              <div style={{
-                width: 3, height: 36, borderRadius: 2,
-                background: `linear-gradient(to bottom, var(--accent), transparent)`,
-                opacity: Math.max(clickPct / 100, 0.15),
-                flexShrink: 0,
-              }} />
+    <div className="paper-card divide-y divide-[var(--border)] overflow-hidden">
+      {urls.map((item) => {
+        const clicks = item.clicks || 0;
+        const barPct = Math.max((clicks / maxClicks) * 100, clicks > 0 ? 3 : 0);
+        const sharePct = denominator > 0 ? Math.round((clicks / denominator) * 100) : 0;
 
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <p style={{ fontSize: 13, color: 'var(--accent)', fontFamily: 'monospace', margin: 0, marginBottom: 2 }}>
+        return (
+          <button
+            key={item._id}
+            type="button"
+            onClick={() => onInspect(item)}
+            className="group flex w-full items-center gap-4 px-5 py-4 text-left transition hover:bg-[var(--surface-hover)]/45"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="mono text-[13px] font-semibold text-[var(--accent)]">
                   /{item.short_url}
-                </p>
-                <p className="truncate" style={{ fontSize: 11, color: 'var(--text-muted)', margin: 0 }} title={item.full_url}>
-                  {item.full_url}
-                </p>
+                </span>
+                <span className="rounded-md border border-[var(--border)] bg-[var(--well)] px-2 py-0.5 text-[11px] text-[var(--text-muted)]">
+                  {getHostname(item.full_url)}
+                </span>
               </div>
+              <p className="mt-1 truncate text-[12px] text-[var(--text-dim)]" title={item.full_url}>
+                {item.full_url}
+              </p>
 
-              <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                <p style={{ fontSize: 18, fontWeight: 700, color: 'var(--text)', margin: 0, letterSpacing: '-0.02em' }}>
-                  {item.clicks || 0}
-                </p>
-                <p style={{ fontSize: 10, color: 'var(--text-muted)', margin: 0 }}>clicks</p>
+              <div className="mt-2.5 flex items-center gap-2.5">
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.06]">
+                  <div
+                    className="h-full rounded-full bg-[var(--accent)] transition-all duration-500"
+                    style={{ width: `${barPct}%` }}
+                  />
+                </div>
+                <span className="mono text-[11px] text-[var(--text-muted)]">{sharePct}%</span>
               </div>
-
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ color: 'var(--text-muted)', flexShrink: 0 }}>
-                <polyline points="9 18 15 12 9 6"/>
-              </svg>
             </div>
-          );
-        })}
-      </div>
 
-      <AnalyticsModal
-        isOpen={!!analyticsUrl}
-        onClose={() => setAnalyticsUrl(null)}
-        url={analyticsUrl}
-      />
-    </>
+            <div className="flex shrink-0 items-center gap-3">
+              <div className="text-right">
+                <p className="tabular text-lg font-semibold text-[var(--text)]">
+                  {clicks.toLocaleString()}
+                </p>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  {clicks === 1 ? 'click' : 'clicks'}
+                </p>
+              </div>
+              <ChevronRight
+                size={16}
+                className="text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--text)]"
+                aria-hidden="true"
+              />
+            </div>
+          </button>
+        );
+      })}
+    </div>
   );
 };
 
 /* ─── Links List ─── */
-const LinksList = ({ urls, totalUrls, hasNextPage, isFetchingNextPage, fetchNextPage, filter, setFilter }) => {
+const LinksList = ({
+  urls,
+  totalAccountLinks,
+  hasNextPage,
+  isFetchingNextPage,
+  fetchNextPage,
+  filter,
+  setFilter,
+  sortBy,
+  setSortBy,
+  onOpenAnalytics,
+  onOpenQr,
+  onEdit,
+}) => {
   const queryClient = useQueryClient();
   const [copiedId, setCopiedId] = useState(null);
+  const [confirmDeleteItem, setConfirmDeleteItem] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
 
   const deleteMutation = useMutation({
@@ -122,171 +306,261 @@ const LinksList = ({ urls, totalUrls, hasNextPage, isFetchingNextPage, fetchNext
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['userUrlsPaginated'] });
       setDeletingId(null);
+      setConfirmDeleteItem(null);
+      toast.success('Link deleted');
     },
-    onError: () => { setDeletingId(null); },
+    onError: (err) => {
+      setDeletingId(null);
+      toast.error(err?.message || 'Failed to delete link');
+    },
   });
 
   const copy = (text, id) => {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
+    toast.success('Copied to clipboard');
     setTimeout(() => setCopiedId(null), 1800);
   };
 
-  const handleDelete = (id) => {
-    if (window.confirm('Delete this link?')) {
-      setDeletingId(id);
-      deleteMutation.mutate(id);
-    }
+  const confirmDelete = () => {
+    if (!confirmDeleteItem) return;
+    setDeletingId(confirmDeleteItem._id);
+    deleteMutation.mutate(confirmDeleteItem._id);
   };
 
-  if (urls.length === 0 && !filter) {
+  if (totalAccountLinks === 0) {
     return (
-      <div style={{ padding: '60px 0', textAlign: 'center' }}>
-        <div style={{ fontSize: 32, marginBottom: 12 }}>🔗</div>
-        <p style={{ color: 'var(--text-muted)', fontSize: 14, marginBottom: 4 }}>No links yet</p>
-        <p style={{ color: 'var(--text-muted)', fontSize: 12 }}>Shorten a URL above to get started</p>
+      <div className="paper-card px-6 py-14 text-center">
+        <p className="text-[14px] font-medium text-[var(--text)]">No links yet</p>
+        <p className="mt-1 text-[13px] text-[var(--text-muted)]">
+          Paste a URL above to create your first short link.
+        </p>
       </div>
     );
   }
 
   return (
     <>
-      {/* Search bar */}
-      {totalUrls > 0 && (
-        <div style={{ position: 'relative', marginBottom: 16 }}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-            style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }}>
-            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-          </svg>
-          <input
-            type="text"
-            value={filter}
-            onChange={e => setFilter(e.target.value)}
-            placeholder="Search links…"
-            style={{
-              width: '100%', padding: '9px 12px 9px 32px',
-              borderRadius: 8, border: '1px solid var(--border)',
-              background: 'var(--surface)', color: 'var(--text)',
-              fontSize: 13, outline: 'none', fontFamily: 'inherit',
-              transition: 'border-color 0.15s',
-            }}
-            onFocus={e => e.target.style.borderColor = 'var(--border-focus)'}
-            onBlur={e => e.target.style.borderColor = 'var(--border)'}
-          />
+      <div className="paper-card overflow-hidden">
+        {/* Toolbar */}
+        <div className="flex flex-col gap-2 border-b border-[var(--border)] bg-[var(--bg-elevated)] p-3 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search
+              size={14}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
+              aria-hidden="true"
+            />
+            <label htmlFor="links-filter-input" className="visually-hidden">
+              Search links
+            </label>
+            <input
+              id="links-filter-input"
+              type="text"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Search all links by slug or URL…"
+              className="field-input py-1.5 pl-9 pr-8 text-[13px]"
+            />
+            {filter && (
+              <button
+                type="button"
+                onClick={() => setFilter('')}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--text-muted)] hover:text-[var(--text)]"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSortBy((s) => (s === 'newest' ? 'clicks' : 'newest'))}
+            className="btn-secondary justify-center py-1.5 px-3 text-[12px] sm:shrink-0"
+          >
+            <ArrowUpDown size={13} aria-hidden="true" />
+            <span>{sortBy === 'newest' ? 'Newest' : 'Most clicks'}</span>
+          </button>
         </div>
-      )}
 
-      {/* Link rows */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {urls.map((item) => {
-          const shortFull = `${BACKEND_URL}/${item.short_url}`;
-          const isCopied = copiedId === item._id;
-          const isDeleting = deletingId === item._id;
+        {/* Rows */}
+        {urls.length === 0 ? (
+          <div className="px-6 py-12 text-center">
+            <p className="text-[14px] font-medium text-[var(--text)]">No matching links</p>
+            <p className="mt-1 text-[12px] text-[var(--text-muted)]">
+              Nothing matched "{filter}".
+            </p>
+            <button type="button" onClick={() => setFilter('')} className="btn-ghost mt-2 text-[12px]">
+              Clear search
+            </button>
+          </div>
+        ) : (
+          <div className="divide-y divide-[var(--border)]">
+            {urls.map((item) => {
+              const shortFull = `${BACKEND_URL}/${item.short_url}`;
+              const isCopied = copiedId === item._id;
+              const isDeleting = deletingId === item._id;
+              const clicks = item.clicks || 0;
+              const createdLabel = formatDate(item.createdAt);
 
-          return (
-            <div key={item._id} style={{
-              display: 'flex', alignItems: 'center', gap: 12,
-              padding: '12px 14px', borderRadius: 10,
-              border: '1px solid var(--border)', background: 'var(--surface)',
-              opacity: isDeleting ? 0.4 : 1,
-              transition: 'all 0.15s',
-            }}
-              onMouseOver={e => e.currentTarget.style.borderColor = 'var(--border-focus)'}
-              onMouseOut={e => e.currentTarget.style.borderColor = 'var(--border)'}
-            >
-              {/* URLs */}
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <a href={shortFull} target="_blank" rel="noopener noreferrer" style={{
-                  display: 'block', fontSize: 13, color: 'var(--accent)',
-                  fontFamily: 'monospace', marginBottom: 3, textDecoration: 'none',
-                }}
-                  onMouseOver={e => e.target.style.textDecoration = 'underline'}
-                  onMouseOut={e => e.target.style.textDecoration = 'none'}
+              return (
+                <div
+                  key={item._id}
+                  className={`flex flex-col justify-between gap-3 px-4 py-3.5 transition hover:bg-[var(--surface-hover)]/45 sm:flex-row sm:items-center sm:px-5 ${
+                    isDeleting ? 'opacity-45' : ''
+                  }`}
                 >
-                  /{item.short_url}
-                </a>
-                <p className="truncate" style={{ fontSize: 11, color: 'var(--text-muted)', margin: 0 }} title={item.full_url}>
-                  {item.full_url}
-                </p>
-              </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={shortFull}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mono inline-flex items-center gap-1 text-[14px] font-semibold text-[var(--accent)] hover:underline"
+                      >
+                        <span>/{item.short_url}</span>
+                        <ExternalLink size={11} aria-hidden="true" />
+                      </a>
+                      <span className="rounded-md border border-[var(--border)] bg-[var(--well)] px-2 py-0.5 text-[11px] text-[var(--text-muted)]">
+                        {getHostname(item.full_url)}
+                      </span>
+                      {createdLabel && (
+                        <span className="text-[11px] text-[var(--text-muted)]">· {createdLabel}</span>
+                      )}
+                    </div>
 
-              {/* Click count */}
-              <div style={{
-                flexShrink: 0, textAlign: 'center',
-                padding: '4px 10px', borderRadius: 6,
-                background: 'transparent',
-                border: '1px solid var(--border)',
-              }}>
-                <p style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-muted)', margin: 0, letterSpacing: '-0.01em' }}>
-                  {item.clicks || 0}
-                </p>
-                <p style={{ fontSize: 9, color: 'var(--text-muted)', margin: 0, textTransform: 'uppercase', letterSpacing: '0.05em' }}>clicks</p>
-              </div>
+                    <p className="mt-1 truncate text-[12px] text-[var(--text-dim)]" title={item.full_url}>
+                      {item.full_url}
+                    </p>
+                  </div>
 
-              {/* Actions */}
-              <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-                <button
-                  onClick={() => copy(shortFull, item._id)}
-                  title="Copy"
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: 5,
-                    padding: '6px 10px', borderRadius: 6, border: '1px solid transparent',
-                    background: isCopied ? 'rgba(74,153,96,0.1)' : 'transparent',
-                    color: isCopied ? 'var(--ok)' : 'var(--text-muted)',
-                    borderColor: isCopied ? 'rgba(74,153,96,0.25)' : 'transparent',
-                    cursor: 'pointer', fontSize: 12, fontFamily: 'inherit',
-                    transition: 'all 0.12s',
-                  }}
-                  onMouseOver={e => { if (!isCopied) { e.currentTarget.style.background = 'var(--surface-hover)'; e.currentTarget.style.color = 'var(--text)'; }}}
-                  onMouseOut={e => { if (!isCopied) { e.currentTarget.style.background = isCopied ? 'rgba(74,153,96,0.1)' : 'transparent'; e.currentTarget.style.color = isCopied ? 'var(--ok)' : 'var(--text-muted)'; }}}
-                >
-                  {isCopied ? <IconCheck /> : <IconCopy />}
-                  {isCopied ? 'Copied' : 'Copy'}
-                </button>
+                  <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
+                    <button
+                      type="button"
+                      onClick={() => onOpenAnalytics(item)}
+                      className="tabular rounded-md border border-[var(--teal-border)] bg-[var(--teal-soft)] px-2.5 py-1 text-[12px] font-medium text-[var(--teal)] transition hover:brightness-110"
+                      title="View click analytics"
+                    >
+                      {clicks.toLocaleString()} {clicks === 1 ? 'click' : 'clicks'}
+                    </button>
 
-                <button
-                  onClick={() => handleDelete(item._id)}
-                  disabled={isDeleting}
-                  title="Delete"
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: 5,
-                    padding: '6px 10px', borderRadius: 6, border: '1px solid transparent',
-                    background: 'transparent', color: 'var(--text-muted)',
-                    cursor: isDeleting ? 'not-allowed' : 'pointer', fontSize: 12, fontFamily: 'inherit',
-                    transition: 'all 0.12s',
-                  }}
-                  onMouseOver={e => { e.currentTarget.style.background = 'rgba(192,82,75,0.1)'; e.currentTarget.style.color = 'var(--error)'; e.currentTarget.style.borderColor = 'rgba(192,82,75,0.2)'; }}
-                  onMouseOut={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.borderColor = 'transparent'; }}
-                >
-                  <IconTrash />
-                  {isDeleting ? 'Deleting…' : 'Delete'}
-                </button>
-              </div>
-            </div>
-          );
-        })}
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => onOpenAnalytics(item)}
+                        className="btn-ghost"
+                        title="Analytics"
+                        aria-label={`Analytics for /${item.short_url}`}
+                      >
+                        <BarChart3 size={14} aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenQr(shortFull)}
+                        className="btn-ghost"
+                        title="QR code"
+                        aria-label={`QR code for /${item.short_url}`}
+                      >
+                        <QrCode size={14} aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onEdit(item)}
+                        className="btn-ghost"
+                        title="Edit link"
+                        aria-label={`Edit /${item.short_url}`}
+                      >
+                        <Pencil size={14} aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => copy(shortFull, item._id)}
+                        className={`btn-ghost ${isCopied ? 'text-[var(--ok)]' : ''}`}
+                        title="Copy link"
+                        aria-label={`Copy /${item.short_url}`}
+                      >
+                        {isCopied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteItem(item)}
+                        disabled={isDeleting}
+                        className="btn-ghost hover:bg-[var(--error-soft)] hover:text-[var(--error)]"
+                        title="Delete link"
+                        aria-label={`Delete /${item.short_url}`}
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      {/* Load more */}
-      {hasNextPage && !filter && (
-        <div style={{ textAlign: 'center', marginTop: 16 }}>
+      {/* Load More */}
+      {hasNextPage && (
+        <div className="mt-4 text-center">
           <button
+            type="button"
             onClick={() => fetchNextPage()}
             disabled={isFetchingNextPage}
-            style={{
-              padding: '8px 20px', fontSize: 13, borderRadius: 7,
-              background: 'transparent', color: 'var(--text-muted)',
-              border: '1px solid var(--border)', cursor: 'pointer',
-              fontFamily: 'inherit', transition: 'all 0.15s',
-            }}
-            onMouseOver={e => { e.currentTarget.style.borderColor = 'var(--border-focus)'; e.currentTarget.style.color = 'var(--text)'; }}
-            onMouseOut={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text-muted)'; }}
+            className="btn-secondary text-[13px]"
           >
-            {isFetchingNextPage ? 'Loading…' : 'Load more'}
+            {isFetchingNextPage ? (
+              <>
+                <span className="spinner" aria-hidden="true" />
+                <span>Loading…</span>
+              </>
+            ) : (
+              'Load more'
+            )}
           </button>
         </div>
       )}
 
+      {/* Delete Confirmation */}
+      <ModalDialog
+        isOpen={!!confirmDeleteItem}
+        onClose={() => !deletingId && setConfirmDeleteItem(null)}
+        labelledBy="delete-link-title"
+        maxWidth="400px"
+      >
+        <div className="p-6">
+          <h1 id="delete-link-title" className="text-[16px] font-semibold text-[var(--text)]">
+            Delete short link?
+          </h1>
+          <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--text-dim)]">
+            <span className="mono font-medium text-[var(--text)]">/{confirmDeleteItem?.short_url}</span> will stop redirecting and its click history will be removed.
+          </p>
+
+          <div className="mt-6 flex justify-end gap-2">
+            <button
+              type="button"
+              autoFocus
+              disabled={!!deletingId}
+              onClick={() => setConfirmDeleteItem(null)}
+              className="btn-secondary text-[13px]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!!deletingId}
+              onClick={confirmDelete}
+              className="btn-danger text-[13px]"
+            >
+              {deletingId ? 'Deleting…' : 'Delete'}
+            </button>
+          </div>
+        </div>
+      </ModalDialog>
     </>
   );
 };
@@ -299,143 +573,199 @@ const DashboardPage = () => {
   const navigate = useNavigate();
   const search = useSearch({ strict: false });
   const activeTab = search?.tab === 'analytics' ? 'analytics' : 'links';
+
   const [filter, setFilter] = useState('');
+  const [debouncedFilter, setDebouncedFilter] = useState('');
+  const [sortBy, setSortBy] = useState('newest');
+  const [analyticsUrl, setAnalyticsUrl] = useState(null);
+  const [qrUrl, setQrUrl] = useState(null);
+  const [editingItem, setEditingItem] = useState(null);
 
-  const {
-    data, isLoading, isError,
-    fetchNextPage, hasNextPage, isFetchingNextPage,
-  } = useInfiniteQuery({
-    queryKey: ['userUrlsPaginated'],
-    queryFn: ({ pageParam = 1 }) => getUserUrlsPaginated(pageParam, 10),
-    initialPageParam: 1,
-    getNextPageParam: (lastPage) => lastPage.hasMore ? lastPage.page + 1 : undefined,
-  });
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedFilter(filter.trim());
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [filter]);
 
-  const allUrls = data?.pages.flatMap(p => p.urls) || [];
-  const totalLinks = data?.pages[0]?.total ?? 0;
-  const totalClicks = allUrls.reduce((s, u) => s + (u.clicks || 0), 0);
-  const topLink = [...allUrls].sort((a, b) => (b.clicks || 0) - (a.clicks || 0))[0];
+  const effectiveSearch = activeTab === 'links' ? debouncedFilter : '';
+  const effectiveSort = activeTab === 'analytics' ? 'clicks' : sortBy;
 
-  const visibleUrls = filter
-    ? allUrls.filter(u => u.full_url.toLowerCase().includes(filter.toLowerCase()) || u.short_url.toLowerCase().includes(filter.toLowerCase()))
-    : allUrls;
+  const { data, isLoading, isError, fetchNextPage, hasNextPage, isFetchingNextPage } =
+    useInfiniteQuery({
+      queryKey: ['userUrlsPaginated', effectiveSearch, effectiveSort],
+      queryFn: ({ pageParam = 1 }) =>
+        getUserUrlsPaginated(pageParam, 10, effectiveSearch, effectiveSort),
+      initialPageParam: 1,
+      getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
+    });
+
+  const allUrls = useMemo(() => data?.pages.flatMap((p) => p.urls) || [], [data]);
+  const firstPage = data?.pages[0];
+  const totalAccountLinks = firstPage?.totalLinks ?? firstPage?.total ?? 0;
+  const totalAccountClicks =
+    firstPage?.totalClicks ?? allUrls.reduce((s, u) => s + (u.clicks || 0), 0);
+  const topLink =
+    firstPage?.topLink ??
+    [...allUrls].sort((a, b) => (b.clicks || 0) - (a.clicks || 0))[0] ??
+    null;
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const firstName = user?.name?.split(' ')[0] || null;
 
   const setTab = (tab) => {
-    navigate({ to: '/dashboard', search: tab === 'analytics' ? { tab: 'analytics' } : {}, replace: true });
+    navigate({
+      to: '/dashboard',
+      search: tab === 'analytics' ? { tab: 'analytics' } : {},
+      replace: true,
+    });
   };
 
   return (
-    <div style={{ maxWidth: 700, margin: '0 auto', padding: '36px 24px 80px' }}>
-
-      {/* ── Header ── */}
-      <div style={{ marginBottom: 24 }}>
-        <h1 style={{ fontSize: 21, fontWeight: 600, color: 'var(--text)', letterSpacing: '-0.02em', marginBottom: 3 }}>
-          {firstName ? `${greeting}, ${firstName}` : 'Dashboard'}
+    <div className="mx-auto w-full max-w-4xl px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
+      {/* Header */}
+      <div className="mb-6">
+        <h1 className="text-2xl font-semibold tracking-tight text-[var(--text)]">
+          {firstName ? `${greeting}, ${firstName}` : 'Links'}
         </h1>
-        <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-          Shorten, manage, and track your links.
+        <p className="mt-1 text-[13px] text-[var(--text-dim)]">
+          Manage your short links, QR codes, and click stats.
         </p>
       </div>
 
-      {/* ── Stats row ── */}
-      {totalLinks > 0 && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginBottom: 28 }}>
-          {[
-            { label: 'Total links', value: totalLinks, color: 'var(--text)' },
-            { label: 'Total clicks', value: totalClicks, color: 'var(--accent)' },
-            { label: 'Top link', value: topLink ? `/${topLink.short_url}` : '—', color: 'var(--ok)', mono: true },
-          ].map(stat => (
-            <div key={stat.label} style={{
-              padding: '14px 16px', borderRadius: 10,
-              background: 'var(--surface)', border: '1px solid var(--border)',
-              transition: 'border-color 0.15s',
-            }}
-              onMouseOver={e => e.currentTarget.style.borderColor = 'var(--border-focus)'}
-              onMouseOut={e => e.currentTarget.style.borderColor = 'var(--border)'}
-            >
-              <p style={{ fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', margin: '0 0 6px' }}>
-                {stat.label}
-              </p>
-              <p style={{
-                fontSize: stat.mono ? 13 : 22, fontWeight: 700, color: stat.color,
-                margin: 0, letterSpacing: stat.mono ? 0 : '-0.02em',
-                fontFamily: stat.mono ? 'monospace' : 'inherit',
-                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-              }}>
-                {stat.value}
-              </p>
-            </div>
-          ))}
+      {/* Unified Summary Bar */}
+      {totalAccountLinks > 0 && (
+        <div className="paper-card mb-6 grid grid-cols-1 divide-y divide-[var(--border)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          <div className="px-5 py-3.5">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+              Links
+            </p>
+            <p className="tabular mt-0.5 text-xl font-semibold text-[var(--text)]">
+              {totalAccountLinks.toLocaleString()}
+            </p>
+          </div>
+
+          <div className="px-5 py-3.5">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+              Total clicks
+            </p>
+            <p className="tabular mt-0.5 text-xl font-semibold text-[var(--accent)]">
+              {totalAccountClicks.toLocaleString()}
+            </p>
+          </div>
+
+          <div className="px-5 py-3.5 min-w-0">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+              Top link
+            </p>
+            {topLink ? (
+              <button
+                type="button"
+                onClick={() => setAnalyticsUrl(topLink)}
+                className="mono mt-1 block max-w-full truncate text-[14px] font-semibold text-[var(--teal)] hover:underline"
+              >
+                /{topLink.short_url}
+              </button>
+            ) : (
+              <p className="mt-1 text-[15px] font-medium text-[var(--text-muted)]">—</p>
+            )}
+          </div>
         </div>
       )}
 
-      {/* ── URL Shortener form ── */}
-      <div style={{ marginBottom: 28 }}>
-        <UrlForm />
+      {/* Composer */}
+      <div className="paper-card mb-7 p-4 sm:p-5">
+        <UrlForm compact />
       </div>
 
-      {/* ── Tabs ── */}
-      <div style={{ display: 'flex', gap: 2, borderBottom: '1px solid var(--border)', marginBottom: 20 }}>
-        {[
-          { id: 'links', label: 'Your links', count: totalLinks, icon: <IconLink /> },
-          { id: 'analytics', label: 'Analytics', icon: <IconBar /> },
-        ].map(tab => (
-          <button
-            key={tab.id}
-            onClick={() => setTab(tab.id)}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: 6,
-              padding: '9px 14px', background: 'none', border: 'none',
-              borderBottom: activeTab === tab.id ? '2px solid var(--accent)' : '2px solid transparent',
-              color: activeTab === tab.id ? 'var(--text)' : 'var(--text-muted)',
-              fontSize: 13, fontWeight: activeTab === tab.id ? 500 : 400,
-              cursor: 'pointer', transition: 'all 0.15s', marginBottom: -1,
-            }}
-          >
-            {tab.icon}
-            {tab.label}
-            {tab.count !== undefined && tab.count > 0 && (
-              <span style={{
-                fontSize: 10, padding: '1px 6px', borderRadius: 100,
-                background: activeTab === tab.id ? 'rgba(233,168,76,0.15)' : 'var(--surface)',
-                color: activeTab === tab.id ? 'var(--accent)' : 'var(--text-muted)',
-                border: '1px solid',
-                borderColor: activeTab === tab.id ? 'rgba(233,168,76,0.25)' : 'var(--border)',
-              }}>
-                {tab.count}
-              </span>
-            )}
-          </button>
-        ))}
+      {/* Tabs */}
+      <div
+        role="tablist"
+        aria-label="Dashboard views"
+        className="mb-4 flex overflow-x-auto border-b border-[var(--border)]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'links'}
+          onClick={() => setTab('links')}
+          className="snap-tab"
+        >
+          <Link2 size={14} aria-hidden="true" />
+          <span>Your links</span>
+          {totalAccountLinks > 0 && (
+            <span className="mono rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 text-[11px] text-[var(--text-dim)]">
+              {totalAccountLinks}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'analytics'}
+          onClick={() => setTab('analytics')}
+          className="snap-tab"
+        >
+          <BarChart3 size={14} aria-hidden="true" />
+          <span>Analytics</span>
+        </button>
       </div>
 
-      {/* ── Tab content ── */}
+      {/* Content */}
       {isLoading ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '40px 0', color: 'var(--text-muted)', fontSize: 13 }}>
-          <span className="spinner" style={{ borderTopColor: 'var(--text-dim)', borderColor: 'var(--border)' }} />
-          Loading…
+        <div className="paper-card flex items-center justify-center gap-2.5 py-14 text-[13px] text-[var(--text-muted)]">
+          <span className="spinner" aria-hidden="true" />
+          <span>Loading links…</span>
         </div>
       ) : isError ? (
-        <div style={{ padding: '14px 16px', background: 'rgba(192,82,75,0.07)', border: '1px solid rgba(192,82,75,0.2)', borderRadius: 8, fontSize: 13, color: 'var(--error)' }}>
-          Failed to load links.
+        <div
+          role="alert"
+          className="rounded-xl border border-[var(--error-border)] bg-[var(--error-soft)] px-4 py-3 text-[13px] text-[var(--error)]"
+        >
+          Failed to load links. Refresh the page or try again.
         </div>
       ) : activeTab === 'links' ? (
         <LinksList
-          urls={visibleUrls}
-          totalUrls={totalLinks}
+          urls={allUrls}
+          totalAccountLinks={totalAccountLinks}
           hasNextPage={hasNextPage}
           isFetchingNextPage={isFetchingNextPage}
           fetchNextPage={fetchNextPage}
           filter={filter}
           setFilter={setFilter}
+          sortBy={sortBy}
+          setSortBy={setSortBy}
+          onOpenAnalytics={(item) => setAnalyticsUrl(item)}
+          onOpenQr={(shortFull) => setQrUrl(shortFull)}
+          onEdit={(item) => setEditingItem(item)}
         />
       ) : (
-        <AnalyticsOverview urls={allUrls} />
+        <AnalyticsOverview
+          urls={allUrls}
+          totalAccountClicks={totalAccountClicks}
+          onInspect={(item) => setAnalyticsUrl(item)}
+        />
       )}
+
+      <AnalyticsModal
+        isOpen={!!analyticsUrl}
+        onClose={() => setAnalyticsUrl(null)}
+        url={analyticsUrl}
+      />
+
+      <QrCodeModal
+        isOpen={!!qrUrl}
+        onClose={() => setQrUrl(null)}
+        url={qrUrl}
+      />
+
+      <EditLinkModal
+        isOpen={!!editingItem}
+        onClose={() => setEditingItem(null)}
+        item={editingItem}
+      />
     </div>
   );
 };

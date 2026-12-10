@@ -1,7 +1,8 @@
+const isProd = process.env.NODE_ENV === "production";
 
 export const cookieOptions = {
-    httpOnly: true,
-    secure: true, // Must be true for SameSite: None to work
-    sameSite: "None", // Required for cross-site cookies (Vercel -> Render)
-    maxAge: 1000 * 60 * 60, // 1 hour
-}
+  httpOnly: true,
+  secure: isProd,
+  sameSite: isProd ? "None" : "Lax",
+  maxAge: 1000 * 60 * 60, // 1 hour
+};

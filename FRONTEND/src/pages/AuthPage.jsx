@@ -1,5 +1,6 @@
 import React from 'react';
-import { useLocation, useNavigate } from '@tanstack/react-router';
+import { useLocation, useNavigate, Link } from '@tanstack/react-router';
+import { ArrowLeft } from 'lucide-react';
 import LoginForm from '../components/LoginForm';
 import RegisterForm from '../components/RegisterForm';
 
@@ -13,63 +14,60 @@ const AuthPage = () => {
   };
 
   return (
-    <div style={{
-      minHeight: 'calc(100vh - 52px - 53px)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: '40px 24px',
-    }}>
-      <div style={{ width: '100%', maxWidth: 380 }}>
-        
-        {/* Header */}
-        <div style={{ textAlign: 'center', marginBottom: 28 }}>
-          <h1 style={{ fontSize: 24, fontWeight: 600, color: 'var(--text)', marginBottom: 6, letterSpacing: '-0.02em' }}>
-            {isLogin ? 'Welcome back' : 'Create an account'}
-          </h1>
-          <p style={{ fontSize: 14, color: 'var(--text-muted)' }}>
-            {isLogin ? 'Sign in to manage your links' : 'Start shortening links with custom slugs'}
-          </p>
-        </div>
+    <div className="mx-auto flex min-h-[calc(100vh-116px)] w-full max-w-md flex-col justify-center px-4 py-12 sm:px-6">
+      <div className="mb-6">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1.5 text-[13px] text-[var(--text-muted)] transition hover:text-[var(--text)]"
+        >
+          <ArrowLeft size={13} aria-hidden="true" />
+          <span>Back</span>
+        </Link>
+      </div>
 
-        {/* Card */}
-        <div style={{
-          background: 'var(--surface)',
-          border: '1px solid var(--border)',
-          borderRadius: 12,
-          padding: '24px',
-        }}>
-          {/* Tabs */}
-          <div style={{
-            display: 'flex', gap: 2, background: 'var(--bg)',
-            borderRadius: 8, padding: 3, marginBottom: 20,
-          }}>
-            {['Sign in', 'Register'].map((label, i) => {
-              const active = isLogin ? i === 0 : i === 1;
-              return (
-                <button key={label} type="button"
-                  onClick={() => setHash(i === 0 ? 'login' : 'register')}
-                  style={{
-                    flex: 1, padding: '7px 0', borderRadius: 6, border: 'none',
-                    background: active ? 'var(--surface-hover)' : 'transparent',
-                    color: active ? 'var(--text)' : 'var(--text-muted)',
-                    fontSize: 13, fontWeight: active ? 500 : 400,
-                    cursor: 'pointer', transition: 'all 150ms ease',
-                    fontFamily: 'inherit',
-                  }}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-
+      <div className="mb-6">
+        <h1 className="text-2xl font-semibold tracking-tight text-[var(--text)]">
+          {isLogin ? 'Sign in to SnapURL' : 'Create an account'}
+        </h1>
+        <p className="mt-1 text-[14px] text-[var(--text-dim)]">
           {isLogin
-            ? <LoginForm onSwitch={() => setHash('register')} />
-            : <RegisterForm onSwitch={() => setHash('login')} />
-          }
+            ? 'Access your links, custom slugs, and analytics.'
+            : 'Start managing short links and tracking clicks.'}
+        </p>
+      </div>
+
+      <div className="paper-card p-6">
+        <div
+          role="tablist"
+          aria-label="Authentication mode"
+          className="mb-6 flex gap-1 rounded-lg border border-[var(--border)] bg-[var(--well)] p-1"
+        >
+          {[
+            { id: 'login', label: 'Sign in', active: isLogin },
+            { id: 'register', label: 'Create account', active: !isLogin },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={tab.active}
+              onClick={() => setHash(tab.id)}
+              className={`flex-1 rounded-md py-1.5 text-[13px] font-medium transition ${
+                tab.active
+                  ? 'bg-[var(--surface-hover)] text-[var(--text)] ring-1 ring-white/10'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
+        {isLogin ? (
+          <LoginForm onSwitch={() => setHash('register')} />
+        ) : (
+          <RegisterForm onSwitch={() => setHash('login')} />
+        )}
       </div>
     </div>
   );

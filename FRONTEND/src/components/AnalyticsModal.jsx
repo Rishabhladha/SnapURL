@@ -1,437 +1,473 @@
 import React, { useState, useEffect } from 'react';
-import { getAnalytics } from '../api/user.api';
 import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  AreaChart, Area, PieChart, Pie, Cell,
+  X,
+  Copy,
+  Check,
+  ExternalLink,
+  AlertCircle,
+  BarChart3,
+} from 'lucide-react';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  PieChart,
+  Pie,
+  Cell,
+  CartesianGrid,
 } from 'recharts';
+import toast from 'react-hot-toast';
+import { getAnalytics } from '../api/user.api';
+import ModalDialog from './ModalDialog';
 
-/* ── Palette (matches the app's dark aesthetic) ── */
-const CHART_COLORS = ['#E9A84C', '#4A9960', '#6B8AFF', '#C0524B', '#A78BFA', '#F472B6', '#34D399', '#FBBF24'];
-const ACCENT = '#E9A84C';
+const CHART_COLORS = ['#e5a024', '#2dd4bf', '#34d399', '#60a5fa', '#a78bfa', '#f472b6'];
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:3000';
 
-/* ── Tiny helper: country code → flag emoji ── */
 const flag = (cc) => {
-  if (!cc || cc === 'Unknown') return '🌐';
+  if (!cc || cc === 'Unknown') return '';
   try {
-    return String.fromCodePoint(...[...cc.toUpperCase()].map(c => 0x1F1E6 - 65 + c.charCodeAt(0)));
-  } catch { return '🌐'; }
+    return String.fromCodePoint(...[...cc.toUpperCase()].map((c) => 0x1f1e6 - 65 + c.charCodeAt(0)));
+  } catch {
+    return '';
+  }
 };
 
-/* ── Custom Recharts Tooltip ── */
 const CustomTooltip = ({ active, payload, label }) => {
   if (!active || !payload?.length) return null;
   return (
-    <div style={{
-      background: '#1A1A1A', border: '1px solid #333', borderRadius: 8,
-      padding: '8px 12px', fontSize: 12, color: '#F0EEE9',
-      boxShadow: '0 8px 32px rgba(0,0,0,.5)',
-    }}>
-      <p style={{ color: '#999', marginBottom: 2 }}>{label}</p>
-      <p style={{ fontWeight: 600 }}>{payload[0].value} clicks</p>
+    <div className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-[12px] text-[var(--text)] shadow-xl">
+      <p className="text-[11px] text-[var(--text-muted)]">{label}</p>
+      <p className="mono mt-0.5 font-semibold text-[var(--accent)]">
+        {payload[0].value.toLocaleString()} clicks
+      </p>
     </div>
   );
 };
 
-/* ── Stat Card ── */
-const StatCard = ({ label, value, icon }) => (
-  <div style={{
-    background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10,
-    padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 6,
-    transition: 'border-color 200ms',
-  }}
-    onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--border-focus)'}
-    onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border)'}
-  >
-    <span style={{ fontSize: 11, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '.06em', fontFamily: "'SF Mono','Fira Code',monospace" }}>
-      {icon} {label}
-    </span>
-    <span style={{ fontSize: 28, fontWeight: 700, color: 'var(--text)', lineHeight: 1.1 }}>
+const StatCard = ({ label, value, accent = 'var(--text)' }) => (
+  <div className="rounded-lg border border-[var(--border)] bg-[var(--well)] px-4 py-3.5">
+    <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+      {label}
+    </p>
+    <p
+      className="tabular mt-1 text-2xl font-semibold tracking-tight"
+      style={{ color: accent }}
+    >
       {typeof value === 'number' ? value.toLocaleString() : value}
-    </span>
+    </p>
   </div>
 );
 
-/* ── Horizontal Bar (for lists) ── */
-const HorizontalBar = ({ items, total }) => (
-  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-    {items.map((item, i) => {
-      const pct = total > 0 ? (item.count / total) * 100 : 0;
-      return (
-        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{
-            width: 120, fontSize: 12, color: 'var(--text)', fontWeight: 500,
-            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flexShrink: 0,
-          }}>
-            {item._id || 'Unknown'}
-          </span>
-          <div style={{ flex: 1, height: 6, background: 'var(--border)', borderRadius: 3, overflow: 'hidden' }}>
-            <div style={{
-              width: `${Math.max(pct, 2)}%`, height: '100%', borderRadius: 3,
-              background: CHART_COLORS[i % CHART_COLORS.length],
-              transition: 'width 600ms cubic-bezier(.22,1,.36,1)',
-            }} />
-          </div>
-          <span style={{ fontSize: 11, color: 'var(--text-dim)', minWidth: 36, textAlign: 'right', fontFamily: "'SF Mono','Fira Code',monospace" }}>
-            {item.count}
-          </span>
-        </div>
-      );
-    })}
-    {items.length === 0 && (
-      <p style={{ color: 'var(--text-muted)', fontSize: 12, textAlign: 'center', padding: '24px 0' }}>
-        No data yet
+const HorizontalBar = ({ items, total }) => {
+  if (!items || items.length === 0) {
+    return (
+      <p className="py-8 text-center text-[13px] text-[var(--text-muted)]">
+        No data recorded yet
       </p>
-    )}
-  </div>
-);
+    );
+  }
 
-/* ── Tab Button ── */
-const TabButton = ({ active, label, onClick }) => (
-  <button
-    onClick={onClick}
-    style={{
-      padding: '6px 14px', fontSize: 12, fontWeight: active ? 500 : 400, borderRadius: 6,
-      background: active ? 'var(--surface-hover)' : 'transparent',
-      color: active ? 'var(--text)' : 'var(--text-muted)',
-      border: active ? '1px solid var(--border)' : '1px solid transparent',
-      cursor: 'pointer', transition: 'all 150ms',
-    }}
-  >
-    {label}
-  </button>
-);
+  return (
+    <div className="flex flex-col gap-3">
+      {items.map((item, i) => {
+        const pct = total > 0 ? Math.round((item.count / total) * 100) : 0;
+        const barWidth = total > 0 ? Math.max((item.count / total) * 100, 3) : 0;
+        return (
+          <div key={`${item._id || 'unknown'}-${i}`} className="flex items-center gap-3">
+            <span
+              className="w-28 shrink-0 truncate text-[12px] font-medium text-[var(--text)]"
+              title={item._id || 'Unknown'}
+            >
+              {item._id || 'Unknown'}
+            </span>
+            <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/[0.06]">
+              <div
+                className="h-full rounded-full transition-all duration-500"
+                style={{
+                  width: `${barWidth}%`,
+                  backgroundColor: CHART_COLORS[i % CHART_COLORS.length],
+                }}
+              />
+            </div>
+            <span className="mono w-16 shrink-0 text-right text-[11px] text-[var(--text-dim)]">
+              {item.count} <span className="text-[var(--text-muted)]">({pct}%)</span>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
 
-/* ══════════════════════════════════════════
-   MAIN COMPONENT
-   ══════════════════════════════════════════ */
+const TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'geo', label: 'Geography' },
+  { id: 'devices', label: 'Devices' },
+  { id: 'activity', label: 'Activity' },
+];
+
 const AnalyticsModal = ({ isOpen, onClose, url }) => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
-  const [closing, setClosing] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (isOpen && url) {
-      setClosing(false);
-      setActiveTab('overview');
-      fetchAnalytics();
-    }
-  }, [isOpen, url]);
+    if (!isOpen || !url?._id) return;
 
-  const fetchAnalytics = async () => {
-    try {
-      setLoading(true);
-      const res = await getAnalytics(url._id);
-      setData(res);
-    } catch {
-      // silent
-    } finally {
-      setLoading(false);
-    }
-  };
+    let cancelled = false;
+    setActiveTab('overview');
+    setLoading(true);
+    setError(false);
 
-  const handleClose = () => {
-    setClosing(true);
-    setTimeout(onClose, 200);
-  };
+    getAnalytics(url._id)
+      .then((res) => {
+        if (!cancelled) setData(res);
+      })
+      .catch(() => {
+        if (!cancelled) setError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
 
-  if (!isOpen) return null;
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, url?._id]);
 
+  if (!url) return null;
+
+  const shortFull = `${BACKEND_URL}/${url.short_url}`;
   const topCountries = data?.clicksByCountry || [];
   const total = data?.totalClicks || 0;
 
+  const handleCopy = () => {
+    navigator.clipboard.writeText(shortFull);
+    setCopied(true);
+    toast.success('Link copied');
+    setTimeout(() => setCopied(false), 1800);
+  };
+
   return (
-    /* Overlay */
-    <div
-      onClick={handleClose}
-      style={{
-        position: 'fixed', inset: 0, zIndex: 100,
-        background: 'rgba(0,0,0,.7)', backdropFilter: 'blur(6px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        padding: 20,
-        opacity: closing ? 0 : 1,
-        transition: 'opacity 200ms ease',
-      }}
-    >
-      {/* Modal */}
-      <div
-        onClick={e => e.stopPropagation()}
-        style={{
-          width: '100%', maxWidth: 820, maxHeight: '90vh',
-          background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 14,
-          display: 'flex', flexDirection: 'column', overflow: 'hidden',
-          transform: closing ? 'scale(.97) translateY(8px)' : 'scale(1) translateY(0)',
-          opacity: closing ? 0 : 1,
-          transition: 'transform 200ms ease, opacity 200ms ease',
-          boxShadow: '0 24px 80px rgba(0,0,0,.6)',
-        }}
-      >
-        {/* ── HEADER ── */}
-        <div style={{
-          padding: '16px 20px', borderBottom: '1px solid var(--border)',
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          background: 'var(--surface)', flexShrink: 0,
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ fontSize: 18 }}>📊</span>
-            <div>
-              <h2 style={{ fontSize: 15, fontWeight: 600, color: 'var(--text)', margin: 0 }}>
-                Link Analytics
-              </h2>
-              <p style={{ fontSize: 11, color: 'var(--accent)', fontFamily: "'SF Mono','Fira Code',monospace", margin: 0 }}>
-                /{url.short_url}
-              </p>
+    <ModalDialog isOpen={isOpen} onClose={onClose} labelledBy="analytics-modal-title" maxWidth="840px">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-5 py-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]">
+            <BarChart3 size={17} aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <h1 id="analytics-modal-title" className="text-[16px] font-semibold text-[var(--text)]">
+              Link Analytics
+            </h1>
+            <div className="mt-0.5 flex items-center gap-2">
+              <a
+                href={shortFull}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mono inline-flex items-center gap-1 truncate text-[12px] font-medium text-[var(--accent)] hover:underline"
+              >
+                <span>/{url.short_url}</span>
+                <ExternalLink size={11} aria-hidden="true" />
+              </a>
+              <span className="hidden text-[12px] text-[var(--text-muted)] sm:inline">→</span>
+              <span className="hidden max-w-[300px] truncate text-[12px] text-[var(--text-muted)] sm:inline" title={url.full_url}>
+                {url.full_url}
+              </span>
             </div>
           </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={handleCopy} className="btn-secondary py-1.5 px-3 text-[12px]">
+            {copied ? (
+              <>
+                <Check size={13} className="text-[var(--ok)]" aria-hidden="true" />
+                <span className="text-[var(--ok)]">Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy size={13} aria-hidden="true" />
+                <span>Copy link</span>
+              </>
+            )}
+          </button>
+
           <button
-            onClick={handleClose}
-            style={{
-              background: 'transparent', border: '1px solid var(--border)',
-              borderRadius: 6, width: 28, height: 28, display: 'flex',
-              alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
-              color: 'var(--text-muted)', transition: 'all 150ms',
-            }}
-            onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--border-focus)'; e.currentTarget.style.color = 'var(--text)'; }}
-            onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text-muted)'; }}
+            type="button"
+            onClick={onClose}
+            aria-label="Close analytics dialog"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
           >
-            ✕
+            <X size={16} />
           </button>
         </div>
+      </div>
 
-        {/* ── TAB BAR ── */}
-        <div style={{
-          padding: '8px 20px', borderBottom: '1px solid var(--border)',
-          display: 'flex', gap: 4, flexShrink: 0, background: 'var(--surface)',
-        }}>
-          <TabButton active={activeTab === 'overview'} label="Overview" onClick={() => setActiveTab('overview')} />
-          <TabButton active={activeTab === 'geo'} label="Geography" onClick={() => setActiveTab('geo')} />
-          <TabButton active={activeTab === 'devices'} label="Devices" onClick={() => setActiveTab('devices')} />
-          <TabButton active={activeTab === 'activity'} label="Activity" onClick={() => setActiveTab('activity')} />
-        </div>
+      {/* Tabs */}
+      <div
+        role="tablist"
+        aria-label="Analytics sections"
+        className="flex overflow-x-auto border-b border-[var(--border)] bg-[var(--surface)] px-5"
+      >
+        {TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            id={`analytics-tab-${tab.id}`}
+            aria-selected={activeTab === tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className="snap-tab"
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
 
-        {/* ── BODY ── */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: 20 }}>
-          {loading ? (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: 300, gap: 12 }}>
-              <span className="spinner" style={{ width: 20, height: 20, borderTopColor: 'var(--accent)' }} />
-              <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>Loading analytics…</span>
-            </div>
-          ) : data ? (
-            <>
-              {/* ───── OVERVIEW TAB ───── */}
-              {activeTab === 'overview' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-                  {/* Stat Cards */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
-                    <StatCard label="Total Clicks" value={data.totalClicks} icon="🖱️" />
-                    <StatCard label="Unique Visitors" value={data.uniqueVisitors || 0} icon="👤" />
-                    <StatCard label="Countries" value={topCountries.length} icon="🌍" />
-                    <StatCard label="Top Source" value={topCountries[0]?._id || '—'} icon="📍" />
-                  </div>
-
-                  {/* Clicks Over Time (Area chart) */}
-                  <div style={{
-                    background: 'var(--surface)', border: '1px solid var(--border)',
-                    borderRadius: 10, padding: '16px 16px 8px', 
-                  }}>
-                    <p style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 12, textTransform: 'uppercase', letterSpacing: '.06em', fontFamily: "'SF Mono','Fira Code',monospace" }}>
-                      // clicks_over_time (30d)
-                    </p>
-                    {data.clicksByDate.length > 0 ? (
-                      <div style={{ height: 200 }}>
-                        <ResponsiveContainer width="100%" height="100%">
-                          <AreaChart data={data.clicksByDate} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
-                            <defs>
-                              <linearGradient id="clickGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor={ACCENT} stopOpacity={0.3} />
-                                <stop offset="100%" stopColor={ACCENT} stopOpacity={0} />
-                              </linearGradient>
-                            </defs>
-                            <XAxis dataKey="_id" axisLine={false} tickLine={false} tick={{ fill: '#666', fontSize: 10 }}
-                              tickFormatter={v => { const d = new Date(v); return `${d.getDate()}/${d.getMonth()+1}`; }}
-                            />
-                            <YAxis axisLine={false} tickLine={false} tick={{ fill: '#666', fontSize: 10 }} allowDecimals={false} />
-                            <Tooltip content={<CustomTooltip />} />
-                            <Area type="monotone" dataKey="count" stroke={ACCENT} strokeWidth={2} fill="url(#clickGrad)" dot={false} activeDot={{ r: 4, fill: ACCENT, stroke: '#0C0C0C', strokeWidth: 2 }} />
-                          </AreaChart>
-                        </ResponsiveContainer>
-                      </div>
-                    ) : (
-                      <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '40px 0', fontSize: 13 }}>
-                        No click data in the last 30 days
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Quick country summary */}
-                  <div style={{
-                    background: 'var(--surface)', border: '1px solid var(--border)',
-                    borderRadius: 10, padding: 16,
-                  }}>
-                    <p style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 12, textTransform: 'uppercase', letterSpacing: '.06em', fontFamily: "'SF Mono','Fira Code',monospace" }}>
-                      // top_countries
-                    </p>
-                    <HorizontalBar items={topCountries.map(c => ({ ...c, _id: `${flag(c._id)} ${c._id}` }))} total={total} />
-                  </div>
+      {/* Body */}
+      <div className="flex-1 overflow-y-auto p-5">
+        {loading ? (
+          <div className="flex h-72 flex-col items-center justify-center gap-3 text-[var(--text-muted)]">
+            <span className="spinner h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
+            <span className="text-[13px]">Loading analytics…</span>
+          </div>
+        ) : error || !data ? (
+          <div className="flex h-60 flex-col items-center justify-center gap-2 text-[var(--error)]">
+            <AlertCircle size={20} aria-hidden="true" />
+            <p className="text-[13px]">Failed to load analytics for this link.</p>
+          </div>
+        ) : (
+          <div role="tabpanel" aria-labelledby={`analytics-tab-${activeTab}`}>
+            {activeTab === 'overview' && (
+              <div className="flex flex-col gap-5">
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  <StatCard label="Total clicks" value={data.totalClicks} accent="var(--accent)" />
+                  <StatCard label="Unique visitors" value={data.uniqueVisitors || 0} accent="var(--teal)" />
+                  <StatCard label="Countries" value={topCountries.length} />
+                  <StatCard
+                    label="Top country"
+                    value={topCountries[0]?._id ? `${flag(topCountries[0]._id)} ${topCountries[0]._id}`.trim() : '—'}
+                  />
                 </div>
-              )}
 
-              {/* ───── GEOGRAPHY TAB ───── */}
-              {activeTab === 'geo' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-                  {/* Countries */}
-                  <div style={{
-                    background: 'var(--surface)', border: '1px solid var(--border)',
-                    borderRadius: 10, padding: 16,
-                  }}>
-                    <p style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 14, textTransform: 'uppercase', letterSpacing: '.06em', fontFamily: "'SF Mono','Fira Code',monospace" }}>
-                      // countries
-                    </p>
-                    {topCountries.length > 0 ? (
-                      <div style={{ height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <ResponsiveContainer width="100%" height="100%">
-                          <PieChart>
-                            <Pie
-                              data={topCountries}
-                              dataKey="count"
-                              nameKey="_id"
-                              cx="50%"
-                              cy="50%"
-                              innerRadius={55}
-                              outerRadius={90}
-                              strokeWidth={2}
-                              stroke="#0C0C0C"
-                              label={({ _id, percent }) => `${flag(_id)} ${(percent * 100).toFixed(0)}%`}
-                              labelLine={{ stroke: '#444', strokeWidth: 1 }}
-                            >
-                              {topCountries.map((_, i) => (
-                                <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                              ))}
-                            </Pie>
-                            <Tooltip content={<CustomTooltip />} />
-                          </PieChart>
-                        </ResponsiveContainer>
-                      </div>
-                    ) : (
-                      <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '60px 0', fontSize: 12 }}>No country data</p>
-                    )}
+                {/* Clicks Over Time */}
+                <div className="rounded-lg border border-[var(--border)] bg-[var(--well)] p-4">
+                  <div className="mb-3 flex items-center justify-between">
+                    <h2 className="text-[13px] font-semibold text-[var(--text)]">
+                      Clicks over the last 30 days
+                    </h2>
+                    <span className="text-[11px] text-[var(--text-muted)]">Daily</span>
                   </div>
-
-                  {/* Cities */}
-                  <div style={{
-                    background: 'var(--surface)', border: '1px solid var(--border)',
-                    borderRadius: 10, padding: 16,
-                  }}>
-                    <p style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 14, textTransform: 'uppercase', letterSpacing: '.06em', fontFamily: "'SF Mono','Fira Code',monospace" }}>
-                      // cities
-                    </p>
-                    <HorizontalBar items={data.clicksByCity} total={total} />
-                  </div>
-                </div>
-              )}
-
-              {/* ───── DEVICES TAB ───── */}
-              {activeTab === 'devices' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-                  {/* Browsers */}
-                  <div style={{
-                    background: 'var(--surface)', border: '1px solid var(--border)',
-                    borderRadius: 10, padding: 16,
-                  }}>
-                    <p style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 14, textTransform: 'uppercase', letterSpacing: '.06em', fontFamily: "'SF Mono','Fira Code',monospace" }}>
-                      // browsers
-                    </p>
-                    {data.clicksByBrowser.length > 0 ? (
-                      <div style={{ height: 240 }}>
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={data.clicksByBrowser} layout="vertical" margin={{ left: 0, right: 10 }}>
-                            <XAxis type="number" axisLine={false} tickLine={false} tick={{ fill: '#666', fontSize: 10 }} allowDecimals={false} />
-                            <YAxis dataKey="_id" type="category" axisLine={false} tickLine={false} tick={{ fill: '#999', fontSize: 11 }} width={80} />
-                            <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,.03)' }} />
-                            <Bar dataKey="count" fill="#6B8AFF" radius={[0, 4, 4, 0]} barSize={14} />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    ) : (
-                      <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '60px 0', fontSize: 12 }}>No browser data</p>
-                    )}
-                  </div>
-
-                  {/* OS */}
-                  <div style={{
-                    background: 'var(--surface)', border: '1px solid var(--border)',
-                    borderRadius: 10, padding: 16,
-                  }}>
-                    <p style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 14, textTransform: 'uppercase', letterSpacing: '.06em', fontFamily: "'SF Mono','Fira Code',monospace" }}>
-                      // operating_systems
-                    </p>
-                    <HorizontalBar items={data.clicksByOS || []} total={total} />
-                  </div>
-                </div>
-              )}
-
-              {/* ───── ACTIVITY TAB ───── */}
-              {activeTab === 'activity' && (
-                <div style={{
-                  background: 'var(--surface)', border: '1px solid var(--border)',
-                  borderRadius: 10, padding: 16,
-                }}>
-                  <p style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 14, textTransform: 'uppercase', letterSpacing: '.06em', fontFamily: "'SF Mono','Fira Code',monospace" }}>
-                    // recent_clicks
-                  </p>
-                  {(data.recentClicks || []).length > 0 ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
-                      {/* Table header */}
-                      <div style={{
-                        display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr 1.2fr',
-                        padding: '6px 0', borderBottom: '1px solid var(--border)', marginBottom: 4,
-                      }}>
-                        {['Country', 'City', 'Browser', 'OS', 'Time'].map(h => (
-                          <span key={h} style={{ fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.06em', fontFamily: "'SF Mono','Fira Code',monospace" }}>
-                            {h}
-                          </span>
-                        ))}
-                      </div>
-                      {/* Rows */}
-                      {data.recentClicks.map((click, i) => (
-                        <div
-                          key={i}
-                          style={{
-                            display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr 1.2fr',
-                            padding: '8px 0', borderBottom: '1px solid var(--border)',
-                            transition: 'background 150ms',
-                          }}
-                          onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-hover)'}
-                          onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                        >
-                          <span style={{ fontSize: 12, color: 'var(--text)' }}>{flag(click.country)} {click.country}</span>
-                          <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{click.city}</span>
-                          <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{click.browser}</span>
-                          <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{click.os}</span>
-                          <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: "'SF Mono','Fira Code',monospace" }}>
-                            {new Date(click.timestamp).toLocaleString('en-IN', {
-                              day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
-                            })}
-                          </span>
-                        </div>
-                      ))}
+                  {data.clicksByDate.length > 0 ? (
+                    <div className="h-52 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={data.clicksByDate} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
+                          <defs>
+                            <linearGradient id="snapDarkClickGrad" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="#e5a024" stopOpacity={0.32} />
+                              <stop offset="100%" stopColor="#e5a024" stopOpacity={0} />
+                            </linearGradient>
+                          </defs>
+                          <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                          <XAxis
+                            dataKey="_id"
+                            axisLine={false}
+                            tickLine={false}
+                            tick={{ fill: '#6b7280', fontSize: 11 }}
+                            tickFormatter={(v) => {
+                              const d = new Date(v);
+                              return `${d.getDate()}/${d.getMonth() + 1}`;
+                            }}
+                          />
+                          <YAxis
+                            axisLine={false}
+                            tickLine={false}
+                            tick={{ fill: '#6b7280', fontSize: 11 }}
+                            allowDecimals={false}
+                          />
+                          <Tooltip content={<CustomTooltip />} />
+                          <Area
+                            type="monotone"
+                            dataKey="count"
+                            stroke="#e5a024"
+                            strokeWidth={2}
+                            fill="url(#snapDarkClickGrad)"
+                            dot={false}
+                            activeDot={{ r: 4, fill: '#e5a024', stroke: '#08090c', strokeWidth: 2 }}
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
                     </div>
                   ) : (
-                    <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '40px 0', fontSize: 13 }}>
-                      No clicks recorded yet
+                    <p className="py-12 text-center text-[13px] text-[var(--text-muted)]">
+                      No clicks recorded in the last 30 days
                     </p>
                   )}
                 </div>
-              )}
-            </>
-          ) : (
-            <p style={{ textAlign: 'center', color: 'var(--error)', padding: '40px 0' }}>
-              Failed to load analytics
-            </p>
-          )}
-        </div>
+
+                {/* Top Countries */}
+                <div className="rounded-lg border border-[var(--border)] bg-[var(--well)] p-4">
+                  <h2 className="mb-3 text-[13px] font-semibold text-[var(--text)]">
+                    Top countries
+                  </h2>
+                  <HorizontalBar
+                    items={topCountries.map((c) => ({
+                      ...c,
+                      _id: `${flag(c._id)} ${c._id || 'Unknown'}`.trim(),
+                    }))}
+                    total={total}
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'geo' && (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="rounded-lg border border-[var(--border)] bg-[var(--well)] p-4">
+                  <h2 className="mb-3 text-[13px] font-semibold text-[var(--text)]">Countries</h2>
+                  {topCountries.length > 0 ? (
+                    <div className="h-64 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={topCountries}
+                            dataKey="count"
+                            nameKey="_id"
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={54}
+                            outerRadius={86}
+                            strokeWidth={2}
+                            stroke="#08090c"
+                            label={({ _id, percent }) =>
+                              `${flag(_id)} ${_id || 'Unknown'} ${(percent * 100).toFixed(0)}%`.trim()
+                            }
+                            labelLine={{ stroke: '#6b7280', strokeWidth: 1 }}
+                          >
+                            {topCountries.map((_, i) => (
+                              <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                            ))}
+                          </Pie>
+                          <Tooltip content={<CustomTooltip />} />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </div>
+                  ) : (
+                    <p className="py-16 text-center text-[13px] text-[var(--text-muted)]">No country data yet</p>
+                  )}
+                </div>
+
+                <div className="rounded-lg border border-[var(--border)] bg-[var(--well)] p-4">
+                  <h2 className="mb-3 text-[13px] font-semibold text-[var(--text)]">Cities</h2>
+                  <HorizontalBar items={data.clicksByCity} total={total} />
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'devices' && (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="rounded-lg border border-[var(--border)] bg-[var(--well)] p-4">
+                  <h2 className="mb-3 text-[13px] font-semibold text-[var(--text)]">Browsers</h2>
+                  {data.clicksByBrowser.length > 0 ? (
+                    <div className="h-60 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={data.clicksByBrowser} layout="vertical" margin={{ left: 0, right: 14 }}>
+                          <XAxis
+                            type="number"
+                            axisLine={false}
+                            tickLine={false}
+                            tick={{ fill: '#6b7280', fontSize: 11 }}
+                            allowDecimals={false}
+                          />
+                          <YAxis
+                            dataKey="_id"
+                            type="category"
+                            axisLine={false}
+                            tickLine={false}
+                            tick={{ fill: '#a1a7b5', fontSize: 12 }}
+                            width={88}
+                          />
+                          <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
+                          <Bar dataKey="count" fill="#2dd4bf" radius={[0, 4, 4, 0]} barSize={16} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  ) : (
+                    <p className="py-16 text-center text-[13px] text-[var(--text-muted)]">No browser data yet</p>
+                  )}
+                </div>
+
+                <div className="rounded-lg border border-[var(--border)] bg-[var(--well)] p-4">
+                  <h2 className="mb-3 text-[13px] font-semibold text-[var(--text)]">Operating systems</h2>
+                  <HorizontalBar items={data.clicksByOS || []} total={total} />
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'activity' && (
+              <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--well)]">
+                <div className="border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2.5">
+                  <h2 className="text-[12px] font-semibold text-[var(--text)]">Recent clicks (latest 20)</h2>
+                </div>
+                {(data.recentClicks || []).length > 0 ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[540px] border-collapse text-left">
+                      <thead>
+                        <tr className="border-b border-[var(--border)] text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                          <th className="px-4 py-2.5 font-medium">Country</th>
+                          <th className="px-4 py-2.5 font-medium">City</th>
+                          <th className="px-4 py-2.5 font-medium">Browser</th>
+                          <th className="px-4 py-2.5 font-medium">OS</th>
+                          <th className="px-4 py-2.5 font-medium">Time</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border)]">
+                        {data.recentClicks.map((click, i) => (
+                          <tr key={i} className="transition hover:bg-white/[0.03]">
+                            <td className="px-4 py-2.5 text-[12px] text-[var(--text)]">
+                              {`${flag(click.country)} ${click.country || 'Unknown'}`.trim()}
+                            </td>
+                            <td className="px-4 py-2.5 text-[12px] text-[var(--text-dim)]">
+                              {click.city || 'Unknown'}
+                            </td>
+                            <td className="px-4 py-2.5 text-[12px] text-[var(--text-dim)]">
+                              {click.browser || 'Unknown'}
+                            </td>
+                            <td className="px-4 py-2.5 text-[12px] text-[var(--text-dim)]">
+                              {click.os || 'Unknown'}
+                            </td>
+                            <td className="mono px-4 py-2.5 text-[11px] text-[var(--text-muted)]">
+                              {new Date(click.timestamp).toLocaleString(undefined, {
+                                day: '2-digit',
+                                month: 'short',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="py-12 text-center text-[13px] text-[var(--text-muted)]">
+                    No clicks recorded yet
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
-    </div>
+    </ModalDialog>
   );
 };
 

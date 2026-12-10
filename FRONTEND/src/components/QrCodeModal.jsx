@@ -1,103 +1,146 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { Copy, Check, Download, X, ExternalLink } from 'lucide-react';
+import toast from 'react-hot-toast';
+import ModalDialog from './ModalDialog';
 
 const QrCodeModal = ({ url, isOpen, onClose }) => {
   const [copied, setCopied] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const [imgError, setImgError] = useState(false);
 
-  if (!isOpen || !url) return null;
+  useEffect(() => {
+    if (isOpen && url) {
+      setImgLoaded(false);
+      setImgError(false);
+    }
+  }, [isOpen, url]);
 
-  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(url)}&color=10B981&bgcolor=0B0F17`;
+  if (!url) return null;
+
+  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=12&data=${encodeURIComponent(
+    url
+  )}&color=141413&bgcolor=FFFFFF`;
 
   const handleCopyLink = () => {
     navigator.clipboard.writeText(url);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    toast.success('Link copied');
+    setTimeout(() => setCopied(false), 1800);
   };
 
   const handleDownloadQr = async () => {
     try {
+      setDownloading(true);
       const response = await fetch(qrImageUrl);
       const blob = await response.blob();
       const blobUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = blobUrl;
-      link.download = `qr-shorturl.png`;
+      const slug = url.split('/').pop() || 'shorturl';
+      link.download = `snapurl-${slug}-qr.png`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(blobUrl);
-    } catch (err) {
-      console.error('Error downloading QR code:', err);
+      toast.success('QR code downloaded');
+    } catch {
+      toast.error('Could not download QR code');
+    } finally {
+      setDownloading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
-      <div className="glass-card w-full max-w-sm p-6 rounded-2xl border border-emerald-500/30 shadow-2xl relative text-center">
-        {/* Close Button */}
+    <ModalDialog isOpen={isOpen} onClose={onClose} labelledBy="qr-modal-title" maxWidth="370px">
+      <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-5 py-3.5">
+        <div className="min-w-0">
+          <h1 id="qr-modal-title" className="text-[15px] font-semibold text-[var(--text)]">
+            QR Code
+          </h1>
+          <p className="mono truncate text-[12px] text-[var(--accent)]" title={url}>
+            {url.replace(/^https?:\/\//, '')}
+          </p>
+        </div>
+
         <button
+          type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 text-slate-400 hover:text-slate-100 p-1.5 rounded-lg hover:bg-slate-800/60 transition-colors"
+          aria-label="Close QR code dialog"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
         >
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-          </svg>
+          <X size={16} />
         </button>
+      </div>
 
-        {/* Modal Header */}
-        <div className="mb-4">
-          <div className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-emerald-500/10 text-emerald-400 mb-2 border border-emerald-500/20">
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
-            </svg>
-          </div>
-          <h3 className="text-lg font-bold text-white">QR Code Generator</h3>
-          <p className="text-xs text-slate-400 mt-1 font-mono truncate px-4">{url}</p>
+      <div className="flex flex-col items-center p-6">
+        <div className="relative flex h-[222px] w-[222px] items-center justify-center rounded-xl border border-white/15 bg-white p-3 shadow-xl">
+          {!imgLoaded && !imgError && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-[#6b7280]">
+              <span className="spinner h-5 w-5 border-black/15 border-t-[#141413]" aria-hidden="true" />
+              <span className="text-[11px]">Generating QR…</span>
+            </div>
+          )}
+          {imgError ? (
+            <p className="px-4 text-center text-[12px] text-[var(--error)]">
+              Could not load QR preview.
+            </p>
+          ) : (
+            <img
+              src={qrImageUrl}
+              alt={`QR code for ${url}`}
+              width={196}
+              height={196}
+              onLoad={() => setImgLoaded(true)}
+              onError={() => setImgError(true)}
+              className={`h-[196px] w-[196px] transition-opacity duration-150 ${
+                imgLoaded ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+          )}
         </div>
 
-        {/* QR Code Container */}
-        <div className="p-4 bg-[#0B0F17] rounded-xl border border-slate-800 inline-block my-2 shadow-inner">
-          <img
-            src={qrImageUrl}
-            alt="Short URL QR Code"
-            className="w-48 h-48 mx-auto rounded-lg"
-          />
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex gap-2 mt-4">
+        <div className="mt-5 flex w-full gap-2">
           <button
+            type="button"
             onClick={handleCopyLink}
-            className="flex-1 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl transition-all border border-slate-700 flex items-center justify-center gap-1.5"
+            className="btn-secondary flex-1 justify-center text-[13px]"
           >
             {copied ? (
               <>
-                <svg className="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-                </svg>
-                <span className="text-emerald-400">Copied!</span>
+                <Check size={14} className="text-[var(--ok)]" aria-hidden="true" />
+                <span className="text-[var(--ok)]">Copied</span>
               </>
             ) : (
               <>
-                <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2" />
-                </svg>
-                <span>Copy Link</span>
+                <Copy size={14} aria-hidden="true" />
+                <span>Copy link</span>
               </>
             )}
           </button>
 
           <button
+            type="button"
             onClick={handleDownloadQr}
-            className="flex-1 px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold rounded-xl transition-all shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-1.5"
+            disabled={downloading}
+            className="btn-primary flex-1 justify-center text-[13px]"
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-            </svg>
-            <span>Download PNG</span>
+            <Download size={14} aria-hidden="true" />
+            <span>{downloading ? 'Saving…' : 'Download'}</span>
           </button>
         </div>
+
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-3 inline-flex items-center gap-1 text-[12px] text-[var(--text-muted)] transition hover:text-[var(--text)]"
+        >
+          <span>Open link</span>
+          <ExternalLink size={11} aria-hidden="true" />
+        </a>
       </div>
-    </div>
+    </ModalDialog>
   );
 };
 

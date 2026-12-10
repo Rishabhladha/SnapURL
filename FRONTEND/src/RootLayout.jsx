@@ -1,14 +1,25 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Outlet, Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useSelector, useDispatch } from 'react-redux';
-import { logout } from './store/slice/authSlice';
-import { logoutUser } from './api/user.api';
+import { Toaster } from 'react-hot-toast';
+import {
+  ChevronDown,
+  User,
+  LogOut,
+  LayoutGrid,
+  Menu,
+  X,
+} from 'lucide-react';
+import { login, logout } from './store/slice/authSlice';
+import { logoutUser, getSession } from './api/user.api';
+import { queryClient } from './main';
 
 const RootLayout = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { isAuthenticated, user } = useSelector((s) => s.auth);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const dropdownRef = useRef(null);
   const routerState = useRouterState();
   const currentPath = routerState.location.pathname;
@@ -20,213 +31,299 @@ const RootLayout = () => {
         setDropdownOpen(false);
       }
     };
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') {
+        setDropdownOpen(false);
+        setMobileMenuOpen(false);
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
+  useEffect(() => {
+    if (isAuthenticated) return;
+    let active = true;
+    getSession()
+      .then((res) => {
+        if (active && res?.authenticated && res?.user) {
+          dispatch(login(res.user));
+        }
+      })
+      .catch(() => {
+        // stay guest if backend is unreachable
+      });
+    return () => {
+      active = false;
+    };
+  }, [dispatch, isAuthenticated]);
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+    setDropdownOpen(false);
+  }, [currentPath, currentSearch?.tab]);
+
   const handleLogout = async () => {
-    try { await logoutUser(); } catch (_) {}
+    try {
+      await logoutUser();
+    } catch {
+      // ignore network error on logout
+    }
     dispatch(logout());
+    queryClient.removeQueries({ queryKey: ['currentUser'] });
+    queryClient.removeQueries({ queryKey: ['userUrlsPaginated'] });
     navigate({ to: '/' });
   };
 
-  // nav link active state — currentSearch is a parsed object {tab:'analytics'}, NOT a string
-  const isActive = (path, search) => {
-    if (search) return currentPath === path && currentSearch?.tab === 'analytics';
-    return currentPath === path && currentSearch?.tab !== 'analytics';
+  const isNavActive = (path, tab) => {
+    if (path === '/dashboard' && tab === 'analytics') {
+      return currentPath === '/dashboard' && currentSearch?.tab === 'analytics';
+    }
+    if (path === '/dashboard') {
+      return currentPath === '/dashboard' && currentSearch?.tab !== 'analytics';
+    }
+    return currentPath === path;
   };
 
-  const NavLink = ({ to, search, children, icon }) => {
-    const active = isActive(to, search);
-    return (
-      <Link
-        to={to}
-        search={search ? { tab: 'analytics' } : undefined}
-        replace={currentPath === to}
-        style={{
-          display: 'inline-flex', alignItems: 'center', gap: 5,
-          fontSize: 13, fontWeight: active ? 500 : 400,
-          color: active ? 'var(--text)' : 'var(--text-muted)',
-          padding: '5px 10px', borderRadius: 6,
-          background: active ? 'var(--surface)' : 'transparent',
-          textDecoration: 'none',
-          transition: 'all 0.15s',
-          border: '1px solid',
-          borderColor: active ? 'var(--border)' : 'transparent',
-        }}
-        onMouseOver={e => { if (!active) { e.currentTarget.style.color = 'var(--text)'; e.currentTarget.style.background = 'var(--surface)'; }}}
-        onMouseOut={e => { if (!active) { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.background = 'transparent'; }}}
-      >
-        {icon}
-        {children}
-      </Link>
-    );
-  };
+  const initials = (user?.name || user?.email || 'U').charAt(0).toUpperCase();
+  const displayName = user?.name || user?.email?.split('@')[0] || 'Account';
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
+    <div className="dark-stage flex min-h-screen flex-col text-[var(--text)]">
+      <Toaster
+        position="bottom-right"
+        toastOptions={{
+          duration: 2200,
+          style: {
+            background: '#13161e',
+            color: '#f3f4f6',
+            border: '1px solid rgba(255, 255, 255, 0.14)',
+            borderRadius: '10px',
+            fontSize: '13px',
+            fontFamily: 'var(--font-sans)',
+            padding: '10px 14px',
+            boxShadow: '0 14px 36px rgba(0, 0, 0, 0.6)',
+          },
+        }}
+      />
 
-      {/* ── Navbar ── */}
-      <header style={{
-        position: 'sticky', top: 0, zIndex: 50,
-        background: 'rgba(12,12,12,0.94)',
-        backdropFilter: 'blur(20px)',
-        borderBottom: '1px solid var(--border)',
-        padding: '0 24px',
-        height: 54,
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-      }}>
+      {/* ── Top Bar ── */}
+      <header
+        className="sticky top-0 z-40 border-b border-[var(--border)] backdrop-blur-md"
+        style={{ background: 'rgba(10, 11, 14, 0.85)' }}
+      >
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
+          <div className="flex items-center gap-6">
+            <Link to="/" className="flex items-center gap-2.5 rounded-md py-1">
+              <img
+                src="/logo.png"
+                alt="SnapURL"
+                className="h-7 w-7 rounded-lg object-cover"
+              />
+              <span className="text-[16px] font-semibold tracking-tight text-[var(--text)]">
+                SnapURL
+              </span>
+            </Link>
 
-        {/* ── Left: Logo + Nav links ── */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          {/* Logo */}
-          <Link to="/" style={{ display: 'flex', alignItems: 'center', gap: 8, textDecoration: 'none', marginRight: 16 }}>
-            <img src="/logo.png" alt="SnapURL" style={{ width: 26, height: 26, borderRadius: 6, objectFit: 'cover' }} />
-            <span style={{ fontWeight: 700, fontSize: 15, letterSpacing: '-0.02em' }}>
-              Snap<span style={{ color: 'var(--accent)' }}>URL</span>
-            </span>
-          </Link>
+            <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
+              <Link
+                to="/"
+                aria-current={isNavActive('/') ? 'page' : undefined}
+                className="nav-link-item"
+              >
+                Shorten
+              </Link>
 
-          {isAuthenticated && (
-            <>
-              {/* Dashboard */}
-              <NavLink to="/dashboard" icon={
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
-                  <rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>
-                </svg>
-              }>
-                Dashboard
-              </NavLink>
+              {isAuthenticated && (
+                <>
+                  <Link
+                    to="/dashboard"
+                    replace={currentPath === '/dashboard'}
+                    aria-current={isNavActive('/dashboard') ? 'page' : undefined}
+                    className="nav-link-item"
+                  >
+                    Links
+                  </Link>
+                  <Link
+                    to="/dashboard"
+                    search={{ tab: 'analytics' }}
+                    replace={currentPath === '/dashboard'}
+                    aria-current={isNavActive('/dashboard', 'analytics') ? 'page' : undefined}
+                    className="nav-link-item"
+                  >
+                    Analytics
+                  </Link>
+                </>
+              )}
+            </nav>
+          </div>
 
-              {/* Analytics */}
-              <NavLink to="/dashboard" search="tab=analytics" icon={
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/>
-                  <line x1="6" y1="20" x2="6" y2="14"/>
-                </svg>
-              }>
-                Analytics
-              </NavLink>
-            </>
-          )}
-        </div>
-
-        {/* ── Right: Auth / User dropdown ── */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {isAuthenticated ? (
-            <>
-              <div style={{ width: 1, height: 16, background: 'var(--border)', marginRight: 4 }} />
-
-              {/* User dropdown */}
-              <div ref={dropdownRef} style={{ position: 'relative' }}>
+          {/* Right Auth / Account */}
+          <div className="flex items-center gap-2">
+            {isAuthenticated ? (
+              <div ref={dropdownRef} className="relative">
                 <button
-                  onClick={() => setDropdownOpen(!dropdownOpen)}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: 7,
-                    padding: '4px 10px 4px 5px',
-                    background: dropdownOpen ? 'var(--surface-hover)' : 'var(--surface)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 20, cursor: 'pointer',
-                    transition: 'all 0.15s',
-                  }}
+                  type="button"
+                  onClick={() => setDropdownOpen((o) => !o)}
+                  aria-expanded={dropdownOpen}
+                  aria-haspopup="menu"
+                  className="flex items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] py-1 pl-1.5 pr-2.5 text-left transition hover:bg-[var(--surface-subtle)]"
                 >
-                  <div style={{
-                    width: 22, height: 22, borderRadius: '50%',
-                    background: 'var(--accent)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    color: 'var(--bg)', fontSize: 10, fontWeight: 700,
-                  }}>
-                    {(user?.name || user?.email || 'U').charAt(0).toUpperCase()}
-                  </div>
-                  <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text)', maxWidth: 90, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {user?.name || user?.email?.split('@')[0]}
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-[11px] font-bold text-[#0d0f14]">
+                    {initials}
                   </span>
-                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
-                    style={{ color: 'var(--text-muted)', transform: dropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s', flexShrink: 0 }}>
-                    <polyline points="6 9 12 15 18 9"/>
-                  </svg>
+                  <span className="max-w-[110px] truncate text-[13px] font-medium text-[var(--text)]">
+                    {displayName}
+                  </span>
+                  <ChevronDown
+                    size={13}
+                    className={`text-[var(--text-muted)] transition-transform duration-150 ${
+                      dropdownOpen ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
                 </button>
 
                 {dropdownOpen && (
-                  <div style={{
-                    position: 'absolute', top: 'calc(100% + 6px)', right: 0,
-                    background: 'var(--bg)', border: '1px solid var(--border)',
-                    borderRadius: 10, padding: 6, width: 200,
-                    boxShadow: '0 16px 48px rgba(0,0,0,.7)',
-                    zIndex: 50,
-                    animation: 'fadeIn 0.12s ease',
-                  }}>
-                    <div style={{ padding: '8px 10px', borderBottom: '1px solid var(--border)', marginBottom: 4 }}>
-                      <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', margin: 0 }}>{user?.name || 'User'}</p>
-                      <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '2px 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user?.email}</p>
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-[calc(100%+6px)] z-50 w-52 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1.5 shadow-2xl"
+                  >
+                    <div className="mb-1 border-b border-[var(--border)] px-3 py-2">
+                      <p className="truncate text-[13px] font-semibold text-[var(--text)]">
+                        {user?.name || 'User'}
+                      </p>
+                      <p className="truncate text-[11px] text-[var(--text-muted)]">
+                        {user?.email}
+                      </p>
                     </div>
 
-                    {[
-                      {
-                        to: '/profile', label: 'Profile Settings',
-                        icon: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                      }
-                    ].map(item => (
-                      <Link key={item.to} to={item.to} onClick={() => setDropdownOpen(false)} style={{
-                        display: 'flex', alignItems: 'center', gap: 8,
-                        padding: '8px 10px', fontSize: 13, color: 'var(--text)',
-                        textDecoration: 'none', borderRadius: 6, transition: 'background 0.12s',
-                      }}
-                        onMouseOver={e => e.currentTarget.style.background = 'var(--surface)'}
-                        onMouseOut={e => e.currentTarget.style.background = 'transparent'}>
-                        {item.icon}{item.label}
-                      </Link>
-                    ))}
+                    <Link
+                      to="/dashboard"
+                      role="menuitem"
+                      onClick={() => setDropdownOpen(false)}
+                      className="flex items-center gap-2 rounded-lg px-3 py-2 text-[13px] text-[var(--text-dim)] transition hover:bg-[var(--surface-subtle)] hover:text-[var(--text)] md:hidden"
+                    >
+                      <LayoutGrid size={14} aria-hidden="true" />
+                      <span>Links</span>
+                    </Link>
 
-                    <button onClick={() => { setDropdownOpen(false); handleLogout(); }} style={{
-                      display: 'flex', alignItems: 'center', gap: 8,
-                      width: '100%', textAlign: 'left', padding: '8px 10px', fontSize: 13,
-                      color: 'var(--error)', background: 'transparent', border: 'none',
-                      borderRadius: 6, cursor: 'pointer', transition: 'background 0.12s',
-                      fontFamily: 'inherit',
-                    }}
-                      onMouseOver={e => e.currentTarget.style.background = 'rgba(192,82,75,0.1)'}
-                      onMouseOut={e => e.currentTarget.style.background = 'transparent'}>
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
-                      </svg>
-                      Sign out
+                    <Link
+                      to="/profile"
+                      role="menuitem"
+                      onClick={() => setDropdownOpen(false)}
+                      className="flex items-center gap-2 rounded-lg px-3 py-2 text-[13px] text-[var(--text-dim)] transition hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+                    >
+                      <User size={14} aria-hidden="true" />
+                      <span>Settings</span>
+                    </Link>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setDropdownOpen(false);
+                        handleLogout();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] text-[var(--error)] transition hover:bg-[var(--error-soft)]"
+                    >
+                      <LogOut size={14} aria-hidden="true" />
+                      <span>Sign out</span>
                     </button>
                   </div>
                 )}
               </div>
-            </>
-          ) : (
-            <>
-              <Link to="/auth" style={{ fontSize: 13, color: 'var(--text-muted)', padding: '5px 10px', textDecoration: 'none', borderRadius: 6, transition: 'color 0.15s' }}
-                onMouseOver={e => e.currentTarget.style.color = 'var(--text)'}
-                onMouseOut={e => e.currentTarget.style.color = 'var(--text-muted)'}>
-                Sign in
-              </Link>
-              <Link to="/auth" style={{
-                fontSize: 13, fontWeight: 500, padding: '6px 14px', borderRadius: 7,
-                background: 'var(--text)', color: 'var(--bg)', textDecoration: 'none',
-                transition: 'opacity 0.15s',
-              }}
-                onMouseOver={e => e.currentTarget.style.opacity = '0.88'}
-                onMouseOut={e => e.currentTarget.style.opacity = '1'}>
-                Get started
-              </Link>
-            </>
-          )}
+            ) : (
+              <div className="hidden items-center gap-2 sm:flex">
+                <Link to="/auth" hash="login" className="btn-ghost text-[13px]">
+                  Sign in
+                </Link>
+                <Link to="/auth" hash="register" className="btn-primary py-1.5 px-3.5 text-[13px]">
+                  Create account
+                </Link>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-dim)] transition hover:bg-[var(--surface-subtle)] hover:text-[var(--text)] md:hidden"
+            >
+              {mobileMenuOpen ? <X size={16} /> : <Menu size={16} />}
+            </button>
+          </div>
         </div>
+
+        {/* Mobile navigation */}
+        {mobileMenuOpen && (
+          <nav
+            aria-label="Mobile navigation"
+            className="border-t border-[var(--border)] bg-[var(--surface)] px-4 py-3 md:hidden"
+          >
+            <div className="flex flex-col gap-1">
+              <Link
+                to="/"
+                aria-current={isNavActive('/') ? 'page' : undefined}
+                className="nav-link-item w-full justify-start"
+              >
+                Shorten
+              </Link>
+
+              {isAuthenticated ? (
+                <>
+                  <Link
+                    to="/dashboard"
+                    aria-current={isNavActive('/dashboard') ? 'page' : undefined}
+                    className="nav-link-item w-full justify-start"
+                  >
+                    Links
+                  </Link>
+                  <Link
+                    to="/dashboard"
+                    search={{ tab: 'analytics' }}
+                    aria-current={isNavActive('/dashboard', 'analytics') ? 'page' : undefined}
+                    className="nav-link-item w-full justify-start"
+                  >
+                    Analytics
+                  </Link>
+                  <Link
+                    to="/profile"
+                    aria-current={isNavActive('/profile') ? 'page' : undefined}
+                    className="nav-link-item w-full justify-start"
+                  >
+                    Settings
+                  </Link>
+                </>
+              ) : (
+                <div className="mt-2 flex gap-2 border-t border-[var(--border)] pt-3">
+                  <Link to="/auth" hash="login" className="btn-secondary flex-1 justify-center text-[13px]">
+                    Sign in
+                  </Link>
+                  <Link to="/auth" hash="register" className="btn-primary flex-1 justify-center text-[13px]">
+                    Create account
+                  </Link>
+                </div>
+              )}
+            </div>
+          </nav>
+        )}
       </header>
 
-      {/* Page content */}
-      <main style={{ flex: 1 }}>
+      <main className="flex-1">
         <Outlet />
       </main>
 
-      {/* Footer */}
-      <footer style={{ borderTop: '1px solid var(--border)', padding: '14px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>© {new Date().getFullYear()} SnapURL</span>
-        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Fast, simple link shortening</span>
+      <footer className="border-t border-[var(--border)] bg-[var(--bg)]">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4 text-[12px] text-[var(--text-muted)] sm:px-6">
+          <span>SnapURL</span>
+          <span>© {new Date().getFullYear()}</span>
+        </div>
       </footer>
     </div>
   );

@@ -27,3 +27,10 @@ export const logout_user = wrapAsync( async (req, res) => {
 export const get_current_user = wrapAsync( async (req, res) => {
     res.status(200).json({user:req.user})
 })
+
+export const get_session = wrapAsync( async (req, res) => {
+    res.status(200).json({
+        authenticated: Boolean(req.user),
+        user: req.user || null,
+    })
+})
